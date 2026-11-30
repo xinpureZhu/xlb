@@ -11,6 +11,8 @@
 | `weekly-delivery-report` | 个人交付周报：名下需求、代码任务/失败节点、周期内发布单；只读 Efficiency MCP | [weekly-delivery-report/SKILL.md](weekly-delivery-report/SKILL.md) + `report.py` / launchd plist |
 | `release-verification` | 发布单→观测联动：部署核对 + baseline/+15m/+60m 运行态验证，输出 PASS/WARN/FAIL/UNKNOWN | [release-verification/SKILL.md](release-verification/SKILL.md) + `deploy_check.py` / `runtime_check.py` / `verify.py` |
 | `incident-rca` | 故障复盘固定证据链与模板；指标/日志/Trace/变更/反证，空结果写 UNKNOWN | [incident-rca/SKILL.md](incident-rca/SKILL.md) + `templates/rca.md` |
+| `lark-autoreply` | 用**本人**飞书账号（user token）自动回复指定会话：轮询新消息 → 规则/handler 生成回复 → 以本人身份回复进话题；或评估"个人号能不能接 agent" | [lark-autoreply/SKILL.md](lark-autoreply/SKILL.md) + `scripts/autoreply.py` / launchd plist |
+| `call-sentinel` | `call sentinel`：以本人身份在群里 @Sentinel 提问并取回它的结论卡片；或排查 `--as user is not supported`、消息静默未发出、超时只收到「已收到…」 | [call-sentinel/SKILL.md](call-sentinel/SKILL.md) + `scripts/ask_sentinel.py` |
 
 前两个 skill 有先后关系：镜像先在 ACR 就位（`acr-image-retag`），再把 tag 写进 GitOps（`artifacts-libsonnet-update`）。`cloudflare-docs-deploy` 与它们无关。
 

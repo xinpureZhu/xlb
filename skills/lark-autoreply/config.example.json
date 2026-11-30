@@ -1,0 +1,33 @@
+{
+  "poll_interval_sec": 5,
+  "lookback_sec": 120,
+  "state_file": "~/.local/state/lark-autoreply/state.json",
+  "me_name": "朱鑫贵",
+  "chats": [
+    {
+      "chat_id": "oc_REPLACE_WITH_CHAT_ID",
+      "name": "只回复 @我 的群",
+      "require_mention": true,
+      "match": {"type": "any"},
+      "reply": {"type": "template", "text": "收到：{text}"}
+    },
+    {
+      "chat_id": "oc_REPLACE_WITH_P2P_CHAT_ID",
+      "name": "某个单聊（全量自动回复，示例为规则过滤）",
+      "require_mention": false,
+      "match": {"type": "regex", "pattern": "^(查单|进度|状态)[\\s:：]"},
+      "reply": {
+        "type": "command",
+        "command": ["python3", "scripts/handlers/omp_agent.py", "--allow-tools"],
+        "timeout_sec": 120,
+        "cwd": "~/Project/xlb/skills/lark-autoreply"
+      }
+    }
+  ],
+  "safety": {
+    "skip_app_senders": true,
+    "max_replies_per_chat_per_hour": 20,
+    "quiet_hours": ["22:00-08:00"],
+    "min_call_interval_ms": 200
+  }
+}

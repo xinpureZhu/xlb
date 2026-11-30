@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.xlb.lark-autoreply</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/xinpure/Project/xlb/skills/lark-autoreply/run.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/xinpure/Project/xlb</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/Users/xinpure</string>
+    <key>PATH</key>
+    <string>/Users/xinpure/.local/share/fnm/aliases/default/bin:/Users/xinpure/.local/bin:/Users/xinpure/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>/Users/xinpure/Library/Logs/xlb/lark-autoreply.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/xinpure/Library/Logs/xlb/lark-autoreply.err.log</string>
+</dict>
+</plist>
