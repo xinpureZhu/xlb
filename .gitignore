@@ -4,7 +4,7 @@
 # 机器生成物 / 工具缓存
 .DS_Store
 .playwright-mcp/
-tmp-images/
+tmp*/
 __pycache__/
 *.pyc
 .qoder/scheduled_tasks.lock
