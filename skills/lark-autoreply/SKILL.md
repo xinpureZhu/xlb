@@ -1,3 +1,8 @@
+---
+name: lark-autoreply
+description: 以本人飞书 user_access_token 轮询指定会话新消息并按规则自动回复（消息以本人身份发出、进话题）。用于「自动回复 / 代我回飞书 / 个人账号接入 agent」场景。
+---
+
 # lark-autoreply — 个人飞书账号接入 agent 自动回复
 
 用 **本人 user_access_token**（不是机器人）读取指定会话的新消息，按规则生成回复，并以本人身份回复进话题。

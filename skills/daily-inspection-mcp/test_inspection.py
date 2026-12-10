@@ -139,6 +139,14 @@ def test_cronjob_health():
             {"name": "daily-job", "schedule": "0 3 * * *", "resident": False}]
     orig_jobs = c.cronjobs_from_manifest
     c.cronjobs_from_manifest = lambda ns, root="repos/gitops/apps": jobs
+
+    def presence(*names):
+        def q_fn(expr, at="now"):
+            if "kube_cronjob_info" not in expr:
+                return []
+            return [{"metric": {"cronjob": n}, "value": [0, "1"]} for n in names]
+        return q_fn
+
     try:
         def by_no_running(expr, keys, at="now"):
             if 'phase="Running"' in expr:
@@ -147,7 +155,8 @@ def test_cronjob_health():
                 return {("resident-job-1-abcde",): 1000.0}
             return {}
 
-        out = c.cronjob_health(StubProm(by_fn=by_no_running), "goods")
+        out = c.cronjob_health(StubProm(q_fn=presence("resident-job", "daily-job"),
+                                       by_fn=by_no_running), "goods")
         r = next(j for j in out if j["name"] == "resident-job")
         check("cronjob: non-Running pod flagged dead", r["alive"] is False, r["detail"])
 
@@ -158,18 +167,21 @@ def test_cronjob_health():
                 return {("resident-job-1-abcde",): time.time() - 5 * 86400}
             return {}
 
-        r2 = next(j for j in c.cronjob_health(StubProm(by_fn=by_running), "goods")
+        r2 = next(j for j in c.cronjob_health(
+            StubProm(q_fn=presence("resident-job", "daily-job"), by_fn=by_running), "goods")
                   if j["name"] == "resident-job")
         check("cronjob: Running pod flagged alive",
               r2["alive"] is True and "5 天" in r2["detail"], r2["detail"])
 
-        d = next(j for j in c.cronjob_health(StubProm(), "goods")
-                 if j["name"] == "daily-job")
+        d = next(j for j in c.cronjob_health(
+            StubProm(q_fn=presence("resident-job", "daily-job")), "goods")
+            if j["name"] == "daily-job")
         check("cronjob: periodic without recent Job flagged",
               d["alive"] is False, d["detail"])
 
         d4 = next(j for j in c.cronjob_health(
-            StubProm(num_fn=lambda e, at="now", default=0.0: 1.0), "goods")
+            StubProm(q_fn=presence("resident-job", "daily-job"),
+                     num_fn=lambda e, at="now", default=0.0: 1.0), "goods")
             if j["name"] == "daily-job")
         check("cronjob: periodic with recent Job alive", d4["alive"] is True)
 
@@ -185,7 +197,8 @@ def test_cronjob_health():
             return {}
 
         w = next(j for j in c.cronjob_health(
-            StubProm(by_fn=by_wedged, num_fn=lambda e, at="now", default=0.0: 1.0),
+            StubProm(q_fn=presence("resident-job", "daily-job"), by_fn=by_wedged,
+                     num_fn=lambda e, at="now", default=0.0: 1.0),
             "goods") if j["name"] == "daily-job")
         check("cronjob: created-but-wedged pod flagged dead",
               w["alive"] is False and "ContainerCreating" in w["detail"], w["detail"])
@@ -198,9 +211,27 @@ def test_cronjob_health():
             return {}
 
         s = next(j for j in c.cronjob_health(
-            StubProm(by_fn=by_starting, num_fn=lambda e, at="now", default=0.0: 1.0),
+            StubProm(q_fn=presence("resident-job", "daily-job"), by_fn=by_starting,
+                     num_fn=lambda e, at="now", default=0.0: 1.0),
             "goods") if j["name"] == "daily-job")
         check("cronjob: briefly-starting pod not flagged", s["alive"] is True, s["detail"])
+
+        only_daily = c.cronjob_health(
+            StubProm(q_fn=presence("daily-job")), "goods")
+        check("cronjob: object absent from this cluster is not reported stopped",
+              [j["name"] for j in only_daily] == ["daily-job"],
+              str([j["name"] for j in only_daily]))
+
+        prom.WARN.clear()
+
+        def broken(expr, at="now"):
+            prom.WARN.append("query failed: boom")
+            return []
+
+        judged = c.cronjob_health(StubProm(q_fn=broken), "goods")
+        check("cronjob: unreadable inventory judges every job instead of hiding",
+              len(judged) == 2, str([j["name"] for j in judged]))
+        prom.WARN.clear()
     finally:
         c.cronjobs_from_manifest = orig_jobs
 
@@ -793,6 +824,257 @@ def test_skip_cloud_is_labelled():
         c.CLOUD_SKIPPED.clear()
 
 
+# ------------------------------------------------- 11. MCP fallback backend
+class _Boom:
+    def __init__(self, exc):
+        self.exc = exc
+
+    def query(self, expr, when=None):
+        raise self.exc
+
+    def query_range(self, expr, start, end, step=60):
+        raise self.exc
+
+
+class _FakeMcp:
+    host = "mcp"
+
+    def __init__(self):
+        self.calls = []
+
+    def query(self, expr, when=None):
+        self.calls.append(("q", expr, when))
+        return [{"metric": {}, "value": [0, "1"]}]
+
+    def query_range(self, expr, start, end, step=60):
+        self.calls.append(("r", expr, start, end, step))
+        return [{"metric": {}, "values": [[0, "1"]]}]
+
+
+def _sse(payload):
+    return "text/event-stream", "event: message\ndata: %s\n\n" % json.dumps(payload)
+
+
+def _tool(payload, is_error=False):
+    return _sse({"jsonrpc": "2.0", "id": 0, "result": {
+        "content": [{"type": "text", "text": json.dumps(payload)}],
+        "isError": is_error,
+    }})
+
+
+def _mcp(replies):
+    import mcp_prom
+    sent = []
+
+    def transport(body):
+        sent.append(body)
+        return replies.pop(0)
+
+    p = mcp_prom.McpProm({"url": "http://mcp", "token": "t", "environment": "prod"},
+                         transport=transport)
+    return p, sent
+
+
+def test_prom_mcp_fallback():
+    from grafana_prom import GrafanaAuthError as AuthErr, GrafanaError as Err
+
+    prom.WARN.clear()
+    fb = _FakeMcp()
+    p = prom.Prom(cookie="dddl=x", fallback=fb)
+    p.client = _Boom(AuthErr("Grafana returned non-JSON (likely SSO redirect)"))
+    got = p.q("up")
+    check("fallback: expired cookie switches to the MCP backend",
+          len(got) == 1 and len(fb.calls) == 1, str(fb.calls))
+    check("fallback: switch is recorded in data quality",
+          any("MCP" in w for w in prom.WARN), str(prom.WARN)[:80])
+    got2 = p.range("up", "now-1h", "now", 300)
+    check("fallback: later calls stay on MCP and keep the time window",
+          len(got2) == 1 and p.client is fb and len(fb.calls) == 2,
+          str(fb.calls[-1])[:80])
+
+    q = prom.Prom(cookie="dddl=x", fallback=None)
+    q.client = _Boom(AuthErr("expired"))
+    try:
+        q.q("up")
+        raised = False
+    except AuthErr:
+        raised = True
+    check("fallback: absent backend still fails fast", raised)
+
+    prom.WARN.clear()
+    other = _FakeMcp()
+    r = prom.Prom(cookie="dddl=x", fallback=other)
+    r.client = _Boom(Err("Grafana unreachable: boom"))
+    out = r.q("up")
+    check("fallback: transient failure retries instead of switching",
+          out == [] and not other.calls and r.client is not other,
+          str(prom.WARN)[:80])
+    prom.WARN.clear()
+
+
+def test_mcp_client_protocol():
+    import grafana_prom as gp
+
+    now = 1796000000
+    p, sent = _mcp([
+        ("application/json", json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}})),
+        ("", ""),
+        ("application/json", json.dumps({"jsonrpc": "2.0", "id": 2, "result": {
+            "content": [{"type": "text", "text": "selected"}], "isError": False}})),
+        _tool({"status": "success", "data": {"result": [{"metric": {}, "value": [now, "3"]}]}}),
+        _tool({"status": "success", "data": {"result": [{"metric": {},
+              "values": [[now, "3"]]}]}}),
+    ])
+    got = p.query("count(up)", now)
+    names = [s["params"]["name"] for s in sent if s.get("method") == "tools/call"]
+    check("mcp: select_environment runs before the first query",
+          names == ["select_environment", "promql_query"], str(names))
+    check("mcp: instant query returns the Prometheus result list",
+          got == [{"metric": {}, "value": [now, "3"]}], str(got)[:80])
+    check("mcp: epoch time is sent as RFC3339",
+          sent[3]["params"]["arguments"]["time"] == "2026-11-30T00:53:20Z",
+          sent[3]["params"]["arguments"].get("time"))
+    rng = p.query_range("count(up)", now - 3600, now, 300)
+    args = sent[4]["params"]["arguments"]
+    check("mcp: range query sends start/end/step strings and returns matrix",
+          len(rng) == 1 and args["start"] == "2026-11-29T23:53:20Z"
+          and args["end"] == "2026-11-30T00:53:20Z" and args["step"] == "300",
+          str(args)[:100])
+    check("mcp: session initialises once for all queries",
+          len([s for s in sent if s.get("method") == "initialize"]) == 1)
+
+    bad, _ = _mcp([
+        ("application/json", json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}})),
+        ("", ""),
+        ("application/json", json.dumps({"jsonrpc": "2.0", "id": 2, "result": {
+            "content": [{"type": "text", "text": "selected"}], "isError": False}})),
+        _tool({"error": "time must be RFC3339"}, is_error=True),
+    ])
+    try:
+        bad.query("up")
+        failed = None
+    except gp.GrafanaError as e:
+        failed = e
+    except gp.GrafanaAuthError as e:  # pragma: no cover - must not be auth
+        failed = "auth:" + str(e)
+    check("mcp: tool error surfaces as a query failure",
+          isinstance(failed, gp.GrafanaError), str(failed)[:80])
+
+
+def test_mcp_client_http_errors():
+    import mcp_prom
+    import grafana_prom as gp
+
+    def transport_401(body):
+        raise gp.GrafanaAuthError("observability MCP token rejected (HTTP 401)")
+
+    p = mcp_prom.McpProm({"url": "http://mcp", "token": "t"}, transport=transport_401)
+    try:
+        p.query("up")
+        kind = None
+    except gp.GrafanaError as e:
+        kind = e
+    check("mcp: rejected token is an auth failure (preflight refuses to build)",
+          isinstance(kind, gp.GrafanaAuthError), repr(kind)[:80])
+
+    check("mcp: no token means no fallback backend",
+          mcp_prom.config({"OBS_MCP_TOKEN": ""}, cred_path="/nonexistent") is None)
+
+
+def test_cluster_selection():
+    import run_inspection as ri
+
+    class C:
+        def __init__(self, traffic, pods, alerts):
+            self.v = {"traffic": traffic, "pods": pods, "alerts": alerts}
+
+        def num(self, expr, at="now", default=0.0):
+            if "istio_requests_total" in expr:
+                return self.v["traffic"]
+            if "kube_pod_info" in expr:
+                return self.v["pods"]
+            if "ALERTS" in expr:
+                return self.v["alerts"]
+            return 0.0
+
+    clients = {"prod": C(2.9, 318, 9), "prod-136": C(226.0, 478, 40)}
+    env, notes = ri.choose_cluster("goods", None, clients=clients)
+    check("cluster: busiest cluster becomes the data source", env == "prod-136", str(env))
+    check("cluster: traffic split is disclosed",
+          any("226" in n and "prod-136" in n for n in notes), str(notes))
+    check("cluster: the other cluster's load is still named",
+          any("prod" in n and "318" in n and "9" in n for n in notes), str(notes))
+
+    env2, notes2 = ri.choose_cluster("goods", "prod", clients=clients)
+    check("cluster: explicit override wins", env2 == "prod" and notes2 == [], str(notes2))
+
+    only = {"prod-136": C(10.0, 5, 0)}
+    check("cluster: absent cluster is skipped",
+          ri.choose_cluster("goods", None, clients=only)[0] == "prod-136")
+
+    check("cluster: no MCP backend keeps the Grafana path",
+          ri.choose_cluster("goods", None, clients={})[0] is None)
+
+
+def test_range_forwards_expression():
+    class Capture:
+        host = "capture"
+
+        def __init__(self):
+            self.args = None
+
+        def query(self, expr, when=None):
+            return []
+
+        def query_range(self, expr, start, end, step=60):
+            self.args = (expr, start, end, step)
+            return []
+
+    c = Capture()
+    p = prom.Prom(client=c)
+    p.range("sum(rate(istio_requests_total[5m]))", "now-1h", "now", 300)
+    check("range: the PromQL expression reaches the backend",
+          c.args and c.args[0] == "sum(rate(istio_requests_total[5m]))",
+          repr(c.args)[:100])
+
+
+def test_spike_volume_guard():
+    series = [{"metric": {"destination_service_name": "cart"},
+               "values": [[i * 300, "0.025" if i < 23 else "2281.9"] for i in range(24)]}]
+
+    def probe(volume):
+        def range_fn(expr, start, end, step=300):
+            if "histogram_quantile" in expr:
+                return series
+            if "100 *" in expr:
+                return []
+            return volume
+        return range_fn
+
+    idle = [{"metric": {"destination_service_name": "cart"},
+             "values": [[i * 300, "0"] for i in range(24)]}]
+    busy = [{"metric": {"destination_service_name": "cart"},
+             "values": [[i * 300, "3"] for i in range(24)]}]
+    at_spike = [{"metric": {"destination_service_name": "cart"},
+                 "values": [[i * 300, "3" if i == 23 else "0"] for i in range(24)]}]
+    got_idle = c.service_spikes(StubProm(range_fn=probe(idle)), "goods")
+    check("spike: near-idle series cannot invent a spike", got_idle == [], str(got_idle)[:80])
+    got_busy = c.service_spikes(StubProm(range_fn=probe(busy)), "goods")
+    check("spike: a serving series keeps its spike", len(got_busy) == 1,
+          str(got_busy)[:80])
+    got_unknown = c.service_spikes(StubProm(range_fn=probe([])), "goods")
+    check("spike: unreadable volume keeps series instead of hiding them",
+          len(got_unknown) == 1, str(got_unknown)[:80])
+    got_bucket = c.service_spikes(StubProm(range_fn=probe(at_spike)), "goods")
+    check("spike: only the spike bucket's own volume decides",
+          len(got_bucket) == 1, str(got_bucket)[:80])
+    idle_bucket = [{"metric": {"destination_service_name": "cart"},
+                    "values": [[i * 300, "0" if i == 23 else "3"] for i in range(24)]}]
+    got_moved = c.service_spikes(StubProm(range_fn=probe(idle_bucket)), "goods")
+    check("spike: traffic elsewhere in the window cannot rescue an idle bucket",
+          got_moved == [], str(got_moved)[:80])
+
+
 for fn in (test_redis_pagination, test_alert_failure_protection,
            test_cronjob_health, test_build_red_on_dead_cron,
            test_mark_recurrence, test_recurrence_persist_isolation,
@@ -800,7 +1082,10 @@ for fn in (test_redis_pagination, test_alert_failure_protection,
            test_merged_card_content, test_sls_unreachable_is_not_healthy,
            test_pods_without_ip, test_mq_truncation_warning,
            test_retry_on_transient_failure, test_credential_guard,
-           test_sts_endpoint_fallback, test_skip_cloud_is_labelled):
+           test_sts_endpoint_fallback, test_skip_cloud_is_labelled,
+           test_prom_mcp_fallback, test_mcp_client_protocol,
+           test_mcp_client_http_errors, test_cluster_selection,
+           test_range_forwards_expression, test_spike_volume_guard):
     fn()
 
 fails = [n for n, ok, _ in PASS if not ok]

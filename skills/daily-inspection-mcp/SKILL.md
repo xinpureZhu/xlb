@@ -7,7 +7,8 @@ description: goods namespace 每日只读巡检（Grafana 会话 cookie + aliyun
 
 ## 数据入口
 
-- **Prometheus**：Grafana 已转飞书 SSO，匿名读会 302。用 `~/.xlb/credentials/grafana-cookie.json`（600）里的会话 cookie 走 datasource proxy。
+- **Prometheus**：优先走 observability MCP（`~/.xlb/credentials/observability-mcp.json`，600，Bearer PAT，只读），它按集群直连同一套 VictoriaMetrics；Grafana 会话 cookie（`~/.xlb/credentials/grafana-cookie.json`）只作回落，过期不再让巡检失败。
+- **集群**：默认按 namespace 近 1h 请求量在 `prod` / `prod-136` 间自动选源（切流期间流量会整体搬家），`--cluster prod|prod-136` 可强制；卡片数据质量里始终写明数据源与另一集群的残余 Pod/告警。
 - **云侧**：`aliyun` CLI 只读 `Describe*/List*/Get*`（MongoDB / Redis / RocketMQ / Kafka / SLS）。
 - **清单**：`repos/gitops/apps/<ns>/*.app.yaml` 与 `cronJobs.jsonnet` 决定该 namespace 拥有哪些中间件实例、哪些 CronJob 需要判活。
 
@@ -19,6 +20,7 @@ description: goods namespace 每日只读巡检（Grafana 会话 cookie + aliyun
 # 预览（不发送；报告写到 <ns>-<date>.preview.md）
 XLB_NO_SEND=1 skills/daily-inspection-mcp/run.sh
 python3 skills/daily-inspection-mcp/run_inspection.py --namespace goods --no-send
+python3 skills/daily-inspection-mcp/run_inspection.py --namespace goods --cluster prod-136 --no-send
 
 # 生成并发送飞书卡片
 skills/daily-inspection-mcp/run.sh
@@ -89,4 +91,4 @@ launchctl print gui/$UID/com.xlb.daily-inspection | head -20
 python3 skills/daily-inspection-mcp/test_inspection.py
 ```
 
-86 项无网络行为测试：Redis 分页、告警假恢复、CronJob 判活（常驻/周期/卡住未启动）、无 IP Pod 按节点聚合、复发天数（同日不膨胀、预览不写、未检查类别不清零）、卡片不假绿、5xx 小样本不报 0%、卡片组件数不超 200、SLS 不可达、重试、凭据与 STS 端点回退、密钥脱敏。
+124 项无网络行为测试：Redis 分页、告警假恢复、CronJob 判活（常驻/周期/卡住未启动/不在本集群不算停）、无 IP Pod 按节点聚合、复发天数、卡片不假绿、5xx 小样本不报 0%、卡片组件不超 200、SLS 不可达、重试、凭据与 STS 端点回退、密钥脱敏、MCP 回落与 RFC3339 时间、集群自动选源、突刺的空桶过滤。

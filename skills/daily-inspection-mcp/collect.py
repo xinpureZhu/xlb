@@ -486,7 +486,15 @@ def cronjob_health(p, ns):
     failure mode instead: resident jobs must still have a running pod; periodic
     jobs must have produced a Job pod within 24h."""
     out = []
+    warns_before = len(WARN)
+    present = {s["metric"].get("cronjob")
+               for s in p.q('kube_cronjob_info{namespace="%s"}' % ns, "now")}
+    # A namespace spread across two clusters (prod -> prod-136 cutover) keeps
+    # some CronJobs only on the old side. Missing object != stopped job.
+    query_ok = len(WARN) == warns_before
     for j in cronjobs_from_manifest(ns):
+        if query_ok and j["name"] not in present:
+            continue
         sel = 'namespace="%s", pod=~"%s-[0-9]+-.*"' % (ns, j["name"])
         item = {"name": j["name"], "schedule": j["schedule"],
                 "resident": j["resident"], "alive": True, "detail": ""}
@@ -606,6 +614,24 @@ def service_spikes(p, ns, hours=24):
     """24h aggregates hide spikes entirely: pc-bff's P99 averaged fine while
     intermittently hitting 4.5s. Compare each series' max against its median."""
     D = 'destination_service_namespace="%s", destination_workload!="waypoint"' % ns
+    # A P99 computed over a handful of requests reads as seconds of latency.
+    # Only score series whose median bucket actually serves traffic; when the
+    # volume query itself fails, keep every series rather than hide real spikes.
+    volume = {}
+    for sr in p.range('sum(rate(istio_requests_total{%s}[5m])) by (destination_service_name)'
+                       % D, "now-%dh" % hours, "now", 300):
+        volume[sr["metric"].get("destination_service_name")] = {
+            int(float(t)): float(v) for t, v in sr.get("values", []) if v != "NaN"}
+
+    def served(svc, at):
+        if not volume:
+            return True            # volume unreadable: never hide a real spike
+        series = volume.get(svc) or {}
+        if not series:
+            return False
+        t = min(series, key=lambda k: abs(k - at))
+        return abs(t - at) <= 300 and series[t] >= 0.2
+
     out = []
     for label, expr, unit, abs_th in (
         ("P99",
@@ -628,7 +654,7 @@ def service_spikes(p, ns, hours=24):
             thr = abs_th if med <= 0.02 else max(abs_th, med * 3)
             hits = [t for t, v in vals if v >= thr]
             spiky = peak >= abs_th and (med <= 0.02 or peak >= med * 3)
-            if spiky:
+            if spiky and served(svc, at):
                 # How many 5-min buckets breached, and over what span: one blip
                 # and a 40-minute flap read very differently the next morning.
                 out.append({"svc": svc, "kind": label, "peak": peak, "at": at,
