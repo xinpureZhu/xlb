@@ -6,7 +6,30 @@
     <p class="meta">{{META}}</p>
   </header>
 
-  <nav class="doc-nav">
-{{NAV}}
+  <nav class="doc-nav" aria-label="文档导航">
+    <a class="nav-home{{HOME_CLASS}}" href="index.html">首页</a>
+{{STEP_BLOCK}}
+    <details class="nav-more">
+      <summary>全部文档 <span class="nav-count">{{NAV_COUNT}}</span></summary>
+      <div class="nav-panel">
+{{NAV_GROUPS}}
+      </div>
+    </details>
   </nav>
+
+  <script>
+    (function () {
+      var nav = document.currentScript.previousElementSibling;
+      var more = nav && nav.querySelector('details.nav-more');
+      if (!more) return;
+      document.addEventListener('click', function (event) {
+        if (more.open && !more.contains(event.target)) more.open = false;
+      });
+      document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape' || !more.open) return;
+        more.open = false;
+        more.querySelector('summary').focus();
+      });
+    })();
+  </script>
 </div>

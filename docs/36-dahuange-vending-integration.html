@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<!--DOC_META
+{
+  "eyebrow": "XLB 零售平台 · 文档中心",
+  "title": "大黄鹅售卖机接入方案（订单 push 口径）",
+  "navLabel": "大黄鹅售卖机接入",
+  "group": "规划与接入",
+  "subtitle": "新增自助售卖机渠道：外部按小时拉取、内部走 /oms-core/order/push 仅入库，含字段映射、枚举改造、幂等缺口、退款与乱序处理、上线闸门。",
+  "meta": "最后更新：2026-12-10 · 数据来源：oms-plateform prod 源码 + retail-thirdpart-gateway 分支源码 + 大黄鹅开放平台文档 + 内部 push 接口文档静态核对",
+  "footer": "XLB 零售平台文档中心 · 本文档由源码静态分析生成，仅供架构参考。"
+}
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>大黄鹅售卖机接入方案（订单 push 口径） · XLB 零售平台</title>
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <!-- DOC_HEADER_START -->
+  <div class="doc-top">
+    <header class="doc-header">
+      <p class="eyebrow">XLB 零售平台 · 文档中心</p>
+      <h1>大黄鹅售卖机接入方案（订单 push 口径）</h1>
+      <p class="subtitle">新增自助售卖机渠道：外部按小时拉取、内部走 /oms-core/order/push 仅入库，含字段映射、枚举改造、幂等缺口、退款与乱序处理、上线闸门。</p>
+      <p class="meta">最后更新：2026-12-10 · 数据来源：oms-plateform prod 源码 + retail-thirdpart-gateway 分支源码 + 大黄鹅开放平台文档 + 内部 push 接口文档静态核对</p>
+    </header>
+
+    <nav class="doc-nav" aria-label="文档导航">
+      <a class="nav-home" href="index.html">首页</a>
+      <a class="nav-step" href="35-erp-stock-formulas.html" title="上一篇：ERP 库存公式">← ERP 库存公式</a>
+      <details class="nav-more">
+        <summary>全部文档 <span class="nav-count">35</span></summary>
+        <div class="nav-panel">
+          <div class="nav-group">
+            <p class="nav-group-title">概览与架构</p>
+            <a href="01-architecture-overview.html">架构总览</a>
+            <a href="02-service-catalog.html">服务清单</a>
+            <a href="03-business-capabilities.html">业务能力</a>
+            <a href="04-tech-stack.html">技术栈</a>
+            <a href="05-infrastructure-deployment.html">部署拓扑</a>
+            <a href="06-integrations-messaging.html">集成与消息</a>
+          </div>
+          <div class="nav-group">
+            <p class="nav-group-title">系统深度分析</p>
+            <a href="07-oms-plateform-analysis.html">oms-plateform</a>
+            <a href="08-retail-new-analysis.html">retail-new</a>
+            <a href="09-retail-monolith-analysis.html">retail 单体</a>
+            <a href="10-marketing-center-analysis.html">营销活动中心</a>
+            <a href="11-goods-inventory-analysis.html">门店商品库存</a>
+            <a href="12-rust-services-analysis.html">Rust 服务群</a>
+            <a href="13-nestjs-bff-analysis.html">NestJS BFF</a>
+            <a href="14-frontend-apps-analysis.html">前端与端应用</a>
+            <a href="15-platform-ops-analysis.html">平台运维</a>
+            <a href="16-review-center-analysis.html">评价中心</a>
+            <a href="17-efficiency-api-manual.html">效能平台接口手册</a>
+            <a href="18-agent-square-analysis.html">Agent Square</a>
+            <a href="19-pos-qt-analysis.html">POS Qt 客户端</a>
+            <a href="33-wms-analysis.html">WMS 业务与技术架构</a>
+          </div>
+          <div class="nav-group">
+            <p class="nav-group-title">事故复盘</p>
+            <a href="21-waypoint-duplicate-request-incident.html">Waypoint 重复请求</a>
+            <a href="28-wms-cross-cluster-503-incident.html">wms.wms 跨集群 503</a>
+            <a href="29-jd-miaosong-callback-500-incident.html">京东秒送回调 500</a>
+            <a href="30-502-504-issue-analysis.html">502 / 504 问题分析</a>
+          </div>
+          <div class="nav-group">
+            <p class="nav-group-title">实践与工具</p>
+            <a href="20-domain-model-anemic-vs-rich.html">贫血 vs 充血</a>
+            <a href="22-worktool-analysis.html">worktool 机器人</a>
+            <a href="23-mobilerun-analysis.html">mobilerun 移动 Agent</a>
+            <a href="24-mobile-automation-comparison.html">自动化方案对比</a>
+            <a href="25-k6-cicd-integration.html">k6 冒烟与性能门禁</a>
+            <a href="26-rerail-test-code-analysis.html">rerail-test-code 实验室</a>
+            <a href="27-k6-repo-local-cases.html">k6 用例归仓与统一执行</a>
+            <a href="31-k6-landing-playbook.html">k6 落地手册</a>
+            <a href="32-k6-rollout-schedule.html">k6 落地排期</a>
+            <a href="35-erp-stock-formulas.html">ERP 库存公式</a>
+          </div>
+          <div class="nav-group">
+            <p class="nav-group-title">规划与接入</p>
+            <a href="36-dahuange-vending-integration.html" class="active">大黄鹅售卖机接入</a>
+          </div>
+        </div>
+      </details>
+    </nav>
+
+    <script>
+      (function () {
+        var nav = document.currentScript.previousElementSibling;
+        var more = nav && nav.querySelector('details.nav-more');
+        if (!more) return;
+        document.addEventListener('click', function (event) {
+          if (more.open && !more.contains(event.target)) more.open = false;
+        });
+        document.addEventListener('keydown', function (event) {
+          if (event.key !== 'Escape' || !more.open) return;
+          more.open = false;
+          more.querySelector('summary').focus();
+        });
+      })();
+    </script>
+  </div>
+  <!-- DOC_HEADER_END -->
+
+  <main class="doc-body">
+    <section class="card" id="s1">
+      <h2><span class="num">01</span>结论与方案定位 <em>拉取型三方订单 · push 仅入库 · 3 个上线闸门</em></h2>
+
+      <div class="toc">
+        <b>目录</b>
+        <ol>
+          <li><a href="#s1">结论与方案定位</a></li>
+          <li><a href="#s2">外部协议约束</a></li>
+          <li><a href="#s3">内部契约与语义</a></li>
+          <li><a href="#s4">字段映射</a></li>
+          <li><a href="#s5">代码改造点</a></li>
+          <li><a href="#s6">同步与一致性设计</a></li>
+          <li><a href="#s7">退款与异常单</a></li>
+          <li><a href="#s8">风险清单</a></li>
+          <li><a href="#s9">上线闸门与验收</a></li>
+          <li><a href="#s10">待确认项</a></li>
+        </ol>
+      </div>
+
+      <div class="callout">
+        <p><b>分析基准</b>：</p>
+        <ul>
+          <li><code>oms-plateform</code>：分支 <code>prod</code>，提交 <code>d6bc4c2b2</code>，提交日期 <code>2026-08-06</code>，与远端差距 <b>0 / 0</b>。</li>
+          <li><code>retail-thirdpart-gateway</code>：分支 <code>feature-retail-gateway-retail-thirdpart-gateway-admin-I20260727</code>，提交 <code>9e4290f</code>，提交日期 <code>2026-07-15</code>，与远端差距 <b>0 / 0</b>。</li>
+        </ul>
+        <p>外部协议依据大黄鹅开放平台接口文档（订单/退款/异常单/商品/货道）；内部契约依据飞书文档《买赔申请单对接：<code>/oms-core/order/push</code> 接口字段文档（推送已完成订单）》与上述源码。</p>
+      </div>
+
+      <div class="callout warn">
+        <p><code>retail-thirdpart-gateway</code> <b>不在 prod 分支</b>：上述分支为 20260727 迭代的 feature 分支，其网关结论（渠道驱动、出站治理、无调度/无落库）可能不代表当前生产运行版本。落地前需在 prod 分支复核 <code>src/channel/mod.rs</code> 与 <code>docs/technical-solution.md</code>。</p>
+      </div>
+
+      <p>一句话结论：<b>接入方式应为「小时级增量拉取 + 主单归并 + push 仅入库」，不走回调、不走建单流程、不触发履约与 MQ。</b>
+      协议本身很简单（GET + 一个 header token），风险集中在四处：<b>push 无幂等</b>、<b>支付流水号依赖业财</b>、<b>退款与订单的到达顺序</b>、<b>枚举与商品映射的补齐</b>。</p>
+
+      <div class="grid cols-4">
+        <div class="stat"><span class="n">2</span><span class="l">层职责（网关协议 / adapter 调度）</span></div>
+        <div class="stat"><span class="n">4</span><span class="l">处枚举需新增</span></div>
+        <div class="stat"><span class="n">3</span><span class="l">个上线阻塞项</span></div>
+        <div class="stat"><span class="n">1</span><span class="l">小时同步周期 + 日对账</span></div>
+      </div>
+
+      <div class="diagram">
+        <pre class="mermaid">
+flowchart TB
+  subgraph EXT["外部与网关边界"]
+    D["大黄鹅开放平台<br/>order · refund · exception"]
+    G["retail-thirdpart-gateway<br/>dahuange driver<br/>token 单点刷新 · 限流"]
+    D -->|"GET + accessToken"| G
+  end
+  subgraph IN["内部分层：调度 → 归并 → 入库"]
+    W["adapter ingest<br/>小时拉取 · 2h 重叠"]
+    R[("dahuange_order_raw<br/>unique trade_no + order_id")]
+    A["主单归并<br/>门店映射 · 商品映射校验"]
+    P[("dahuange_push_action<br/>action_key 唯一")]
+    O["oms-core<br/>POST /oms-core/order/push<br/>FINISHED · 仅入库"]
+    V["oms-reverse<br/>/third/refund<br/>/third/partial/refund"]
+    H[("pending_refund")]
+    W --> R --> A --> P --> O
+    A -->|"退款单"| Q{"原单已推?"}
+    Q -->|"是"| V
+    Q -->|"否"| H --> V
+  end
+  subgraph OUT["下游可见性"]
+    CDC["oms-flink-cdc"]
+    ES["ES 订单索引"]
+  end
+  G --> W
+  O --> CDC
+  V --> CDC
+  CDC --> ES
+        </pre>
+        <p class="arch-title">图 1 · 目标链路：外部拉取、内部仅入库，退款走逆向域，索引由 CDC 驱动</p>
+      </div>
+
+      <div class="loc">repos/oms-plateform@prod · oms-core/oms-core-application/.../OrderPushServiceImpl.java · oms-adapter/oms-adapter-domain/.../ChannelCallbackMessage.java · repos/retail-thirdpart-gateway@feature · docs/technical-solution.md</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2><span class="num">02</span>外部协议约束 <em>全部为 GET 拉取 · 无回调 · 60 次/60 秒</em></h2>
+
+      <p>大黄鹅开放平台只提供查询类接口，没有订单回调。因此「同步」是<b>我们去拉</b>，不是「他们推我们」。
+      这决定了：必须有调度、游标、重叠窗口与对账，缺一不可。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>接口</th><th>能力</th><th>关键约束</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>token/info</code></td><td>换取 <code>accessToken</code></td><td>60 秒 5 次；token 有效期 2 小时；<b>重复请求覆盖 token 而非续期</b></td></tr>
+            <tr><td><code>/machine/list</code></td><td>机器列表</td><td>60 秒 5 次；单次最多 1000 条，用最后一条 <code>machineCode</code> 翻页</td></tr>
+            <tr><td><code>/machine/info</code></td><td>机器详情</td><td>60 秒 60 次；含经纬度/温度/通断电</td></tr>
+            <tr><td><code>/machine/ailse/info</code></td><td>货道信息</td><td>60 秒 60 次；支持≤100 个机器号批量；返回 <code>skuId</code>、库存、价格</td></tr>
+            <tr><td><code>order/list</code></td><td>订单列表</td><td><code>orderDate</code> 天必传 + <code>lastOrderDate</code> 秒级游标；单页 1000；<b>同秒多单需调用方自行去重</b></td></tr>
+            <tr><td><code>refund/order/list</code></td><td>退款订单</td><td>按退款日期 + 秒级游标；单页 1000；含 <code>refundId</code>、<code>refundType</code>、<code>refundAmount</code></td></tr>
+            <tr><td><code>execption/order/list</code></td><td>异常订单</td><td>「首次扣款失败、后又支付成功」；按支付日期 + 游标</td></tr>
+            <tr><td><code>goods/list</code></td><td>商品列表</td><td>按修改时间增量；含 <code>skuId</code>、<code>barcode</code>、<code>skuPicUrl</code></td></tr>
+            <tr><td><code>replenishment/*</code></td><td>补货 / 盘点</td><td>近 3 个月窗口；本期不使用</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <p><b>token 是覆盖式，不是续期式。</b>多个实例各自刷新会让另一实例手里的 token 立即失效（错误码 <code>2002 非法token</code>），随后整批请求失败。
+        必须做到：Redis 单点锁 + 单实例刷新 + 刷新后广播；剩余有效期 &gt; 15 分钟时不刷新；命中 <code>2003</code> 只回源重取一次，不做无脑重试。</p>
+        <p>另外官方明确「不规范请求会自动禁用开发者账户」（<code>2006</code>）。重试必须指数退避，命中 <code>2005</code> 停止本轮并顺延，命中 <code>2006</code> 立即告警。</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>字段口径</th><th>规则</th><th>落地处理</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>金额</td><td>订单相关字段单位为<b>分</b></td><td>转元后用 <code>BigDecimal</code>；与内部接口一致</td></tr>
+            <tr><td>商品成本价</td><td><code>skuCostPrice</code> 单位为<b>厘</b></td><td>本方案不参与成本计算，仅记录；口径待确认</td></tr>
+            <tr><td>时间</td><td><code>yyyy-MM-dd HH:mm:ss</code>，北京时间</td><td>按 <code>Asia/Shanghai</code> 解析为 <code>LocalDateTime</code></td></tr>
+            <tr><td>主 / 子单</td><td><code>tradeNo</code> 主单；<code>orderId</code> 子单（每种商品一条）</td><td>必须按主单聚合为内部一张订单</td></tr>
+            <tr><td>提货码</td><td><code>pickupCode</code> 仅提货码订单有值</td><td>本方案仅记录，push 无对应字段</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="loc">大黄鹅开放平台接口文档 §2 接口说明 · §4 获取 token · §8 订单列表 · §9 商品列表 · §11 异常订单 · §12 退款订单</div>
+    </section>
+
+    <section class="card" id="s3">
+      <h2><span class="num">03</span>内部契约与语义 <em>/oms-core/order/push = 仅入库，不发 MQ</em></h2>
+
+      <p>内部推送接口是 <code>POST /oms-core/order/push</code>（<code>OrderController#pushOrder</code>），
+      语义与建单接口 <code>/oms-core/order/create</code> <b>完全不同</b>：</p>
+
+      <div class="grid cols-3">
+        <div class="mech m1">
+          <h4><span class="num">A</span>只落库</h4>
+          <p><code>OrderPushServiceImpl</code> 注释明确「仅入库，不触发履约、MQ、操作日志等后续流程」；
+          落库走 <code>savePaidOrder</code> → <code>insertSelective</code>。</p>
+        </div>
+        <div class="mech m2">
+          <h4><span class="num">B</span>状态固定已完成</h4>
+          <p>文档要求 <code>order_status</code> 固定 <code>2</code>，对应 <code>OrderStatusEnum.FINISHED</code>；
+          轻校验不限制初始状态，<code>FINISHED</code> 可过。</p>
+        </div>
+        <div class="mech m3">
+          <h4><span class="num">C</span>无履约单</h4>
+          <p>不走 <code>sendOrderPaidEvent</code>，因此 <code>oms-fulfillment-consumer</code> 不会生成
+          <code>WAIT_ACCEPT</code> 履约单——售卖机场景正合适。</p>
+        </div>
+      </div>
+
+      <div class="callout danger">
+        <p><b>push 没有幂等。</b><code>OrderPushServiceImpl#toOrderCreateRequest</code> 把 <code>idempotentKey</code> 显式置空，
+        落库是纯 <code>insertSelective</code>；而 <code>orders</code> 表只有 <code>UNIQUE KEY unique_order_no (order_no)</code>，
+        <code>plate_order_no + trade_channel</code> 仅为普通索引 <code>idx_orders_plate_order_trade_channel</code>。</p>
+        <p>结论：<b>同一 <code>plate_order_no</code> 推两次就会产生两条订单。</b>小时级重拉 + 2 小时重叠窗口 + 失败重试，全是重复触发源。</p>
+      </div>
+
+      <p>修法（建议两者都做，双保险）：</p>
+      <ol>
+        <li><code>pushOrder</code> 内先按 <code>trade_channel + plate_order_no</code> 查已有订单，命中则直接返回原 <code>orderNo</code>（复用 <code>findExistingOrderNo</code> 的判定口径）。</li>
+        <li>adapter 侧建 <code>dahuange_push_action</code> 表，<code>action_key</code> 唯一，发送前去重、发送后记账。</li>
+      </ol>
+      <p>不建议直接加唯一索引：<code>orders</code> 是 HASH 分区表，历史数据存在 <code>plate_order_no</code> 为空或重复的情况，加约束前需要先清洗。</p>
+
+      <div class="callout warn">
+        <p><b>不发 MQ 的连带影响</b>：<code>push</code> 不产生 <code>OMS_ORDER_TOPIC</code> 的 <code>ORDER_PAID</code> 事件，
+        营销、积分、促销等 MQ 消费者看不到售卖机订单；但 ES 索引由 <code>oms-flink-cdc</code> 监听 <code>orders</code> 等表驱动，
+        <b>搜索与报表仍然可见</b>。需要业务明确：售卖机订单是否参与积分/促销核销/结算归集。</p>
+      </div>
+
+      <div class="loc">oms-core/oms-core-application/.../OrderPushServiceImpl.java · oms-core/oms-core-bootstrap/.../OrderController.java:72-82 · oms-core/oms-core-infrastructure/.../OrderRepositoryImpl.java:168-181 · db/oms_prod_ddl.sql:47 · db/migration/oms/V1__upgrade.sql:170-207 · oms-flink-cdc/.../ForwardTableRouter.java</div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2><span class="num">04</span>字段映射 <em>主单 15 个必填 · 明细 13 个必填 · 支付记录 4 个必填</em></h2>
+
+      <p>映射口径以文档「本期对接」列标注的必填为准。大黄鹅侧缺来源的字段单独标红在 §05、§10 处理。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>push 字段</th><th>必填</th><th>大黄鹅来源</th><th>说明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>company_id</code></td><td>是</td><td>门店映射表</td><td>门店所属三级组织（账套），三方无此概念</td></tr>
+            <tr><td><code>trade_channel</code></td><td>是</td><td>常量</td><td><b>新增 code 11</b></td></tr>
+            <tr><td><code>order_type</code></td><td>是</td><td>常量</td><td><b>新增 code 15</b></td></tr>
+            <tr><td><code>order_source</code></td><td>是</td><td>常量</td><td><b>新增 code 6</b></td></tr>
+            <tr><td><code>order_status</code></td><td>固定</td><td>—</td><td>固定 <code>2</code>（已完成）</td></tr>
+            <tr><td><code>store_id</code> / <code>store_code</code> / <code>store_name</code></td><td>是</td><td><code>machineCode</code> → 门店映射</td><td>映射表为空则直接阻断</td></tr>
+            <tr><td><code>plate_order_no</code></td><td>建议必给</td><td><code>tradeNo</code></td><td>主单号，幂等判定依据</td></tr>
+            <tr><td><code>out_order_no</code></td><td>否</td><td><code>orderId</code> 或 <code>tradeNo</code></td><td>建单侧限 20 字符，push 侧无校验，仍需控制长度</td></tr>
+            <tr><td><code>total_money</code> / <code>pay_money</code> / <code>buyer_pay_money</code> / <code>receipt_money</code> / <code>receivable_money</code></td><td>是</td><td><code>orderTotalAmount</code></td><td>分转元；售卖机无优惠，五者相等</td></tr>
+            <tr><td><code>order_time</code> / <code>payment_time</code> / <code>arrival_time</code> / <code>create_time</code></td><td>是</td><td><code>payTime</code> / <code>gmtCreated</code></td><td>取支付时间作主口径</td></tr>
+            <tr><td><code>order_no</code></td><td>否</td><td>不传</td><td>由 <code>orderNoGenerator.generateForwardOrderNo</code> 生成，需确认渠道 11 前缀</td></tr>
+            <tr><td><code>order_details[]</code></td><td>是</td><td>每条子单一行</td><td>见下表明细必填</td></tr>
+            <tr><td><code>relation_items[]</code></td><td>是</td><td>与明细 1:1</td><td><code>detail_num</code> 关联，<code>type=1</code> 主档商品</td></tr>
+            <tr><td><code>payment_records[]</code></td><td>是</td><td>业财接口</td><td>见下表支付记录必填</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>嵌套对象</th><th>字段</th><th>必填</th><th>来源</th></tr>
+          </thead>
+          <tbody>
+            <tr><td rowspan="6"><code>order_details</code></td><td><code>sku_id</code></td><td>是</td><td>内部商品映射（Long）</td></tr>
+            <tr><td><code>platform_sku_id</code></td><td>是</td><td>大黄鹅 <code>goodsId</code> / <code>skuId</code></td></tr>
+            <tr><td><code>sku_name</code> / <code>product_name</code></td><td>是</td><td><code>goodsSubject</code></td></tr>
+            <tr><td><code>quantity</code> / <code>unit</code></td><td>是</td><td><code>soldQuantity</code> / 商品映射表</td></tr>
+            <tr><td><code>price</code> / <code>original_price</code></td><td>是</td><td><code>goodsSoldPrice</code> / <code>goodsOriginPrice</code></td></tr>
+            <tr><td><code>total_money</code> / <code>pay_money</code> / <code>actual_price</code> / <code>product_type</code> / <code>product_category_id</code> / <code>barcode</code></td><td>是</td><td>单价×数量 / 商品映射表（<code>goods/list</code> 可补条码与品类）</td></tr>
+            <tr><td rowspan="3"><code>relation_items</code></td><td><code>detail_num</code></td><td>是</td><td>与明细行序号一致</td></tr>
+            <tr><td><code>item_id</code> / <code>name</code> / <code>sku_id</code></td><td>是</td><td>同明细行</td></tr>
+            <tr><td><code>quantity</code> / <code>price</code> / <code>unit</code></td><td>是</td><td>同明细行（注意是关联商品数量）</td></tr>
+            <tr><td rowspan="4"><code>payment_records</code></td><td><code>transaction_no</code></td><td>是</td><td><b>业财接口提供</b>（≤64）</td></tr>
+            <tr><td><code>store_id</code></td><td>是</td><td>门店映射</td></tr>
+            <tr><td><code>amount</code> / <code>payment_type</code></td><td>是</td><td><code>orderTotalAmount</code> / <code>50 云资金</code> 或 <code>1 微信</code> / <code>4 支付宝</code></td></tr>
+            <tr><td><code>payment_status</code> / <code>currency</code></td><td>是</td><td><code>1</code> / <code>CNY</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <p><code>order_details</code> 的 <code>unit</code>、<code>product_type</code>、<code>product_category_id</code>、<code>barcode</code> 在订单报文里没有，
+        必须由<b>商品映射表</b>补。只存 <code>三方 skuId → 内部 skuId</code> 的映射不够，会直接把必填项打成空。</p>
+      </div>
+
+      <div class="loc">飞书文档《/oms-core/order/push 接口字段文档》主表 1-64 行 · OrderDetailDTO 45 行 · OrderDetailRelationItemDTO 9 行 · OrderPaymentRecordDTO 12 行</div>
+    </section>
+
+    <section class="card" id="s5">
+      <h2><span class="num">05</span>代码改造点 <em>4 处枚举 · 1 处幂等 · 2 处映射表</em></h2>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>位置</th><th>现状</th><th>改动</th><th>不改的后果</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>TradeChannelEnum</code></td><td>0–10，最大 <code>MT_MOP(10)</code></td><td>新增 <code>11</code> 售卖机</td><td>push 直接 <code>tradeChannel</code> 非法</td></tr>
+            <tr><td><code>OrderTypeEnum</code></td><td>0–14（11–14 为纯业务类型）</td><td>新增 <code>15</code></td><td>必填字段无合法值</td></tr>
+            <tr><td><code>OrderSourceEnum</code></td><td>0–4（<code>XLB/乐檬/牵牛花/美团/淘宝闪购</code>）</td><td>新增 <code>6</code>；并核对生产是否存在 <code>5</code></td><td>必填字段无合法值；若已有 5 会冲突</td></tr>
+            <tr><td><code>payment_type</code></td><td>0–40</td><td>视资金归集方式选 <code>50 云资金</code> 或 <code>1/4</code></td><td>支付记录口径与财务不一致</td></tr>
+            <tr><td><code>ProductChannelMapper</code></td><td><code>Map.of</code> 仅 <code>mt_sg / mt_mt / tb_sg</code>，不可变</td><td>新增售卖机渠道码</td><td>商品补全整段静默跳过（不报错）</td></tr>
+            <tr><td><code>OrderPushServiceImpl</code></td><td><code>idempotentKey=null</code> + 纯 insert</td><td>按 <code>trade_channel + plate_order_no</code> 幂等</td><td>重试/重叠窗口产生重复订单</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>存量可复用的能力，不需要新造：</p>
+      <div class="grid cols-2">
+        <div class="mech m1">
+          <h4><span class="num">1</span>门店信息补全</h4>
+          <p><code>StoreInfoEnrichmentService</code> + <code>StoreApiClient</code> 已支持按三方门店标识补全内部门店信息；
+          售卖机的 <code>machineCode</code> 映射可复用同一套查询与缓存口径。</p>
+        </div>
+        <div class="mech m2">
+          <h4><span class="num">2</span>商品信息补全</h4>
+          <p><code>/goods-c/product/channel/simple/details</code> 支持按渠道码 + 平台 SKU ID 批量查；
+          前提是渠道码已注册、明细带内部 <code>skuId</code>。</p>
+        </div>
+      </div>
+
+      <div class="callout">
+        <p><b>推送重试不要自己造轮子。</b><code>oms-adapter</code> 已有 <code>ChannelCallbackMessage</code>（含 <code>idempotentKey</code>）
+        与 <code>oms-adapter-callback-consumer</code> 的 <code>AdapterDeadLetterConsumer</code> 死信通道。
+        售卖机的「订单 push」可以复用这套消息模型做重试与死信，而不是在拉取线程里同步重试。</p>
+      </div>
+
+      <div class="loc">oms-common/.../TradeChannelEnum.java · OrderTypeEnum.java:60-75 · OrderSourceEnum.java:17-23 · oms-core/.../ProductChannelMapper.java:20-26 · oms-core/.../OrderPushServiceImpl.java:120-130 · oms-adapter/oms-adapter-domain/.../ChannelCallbackMessage.java · oms-adapter-callback-consumer/.../AdapterDeadLetterConsumerBootstrap.java</div>
+    </section>
+
+    <section class="card" id="s6">
+      <h2><span class="num">06</span>同步与一致性设计 <em>小时拉取 · 库级去重 · 单调状态</em></h2>
+
+      <p>业务要求是「按小时同步，主要保证准确性」。因此设计以<b>不丢、不重、可对账</b>为目标，而不是追求更低延迟。</p>
+
+      <div class="diagram">
+        <pre class="mermaid">
+sequenceDiagram
+  participant S as 调度器 每小时
+  participant G as 网关 dahuange
+  participant D as 大黄鹅开放平台
+  participant A as adapter 归并器
+  participant O as oms-core push
+  participant V as oms-reverse
+  S->>G: GET order/list · 窗口 T-2h 至 now
+  G->>D: 携带 accessToken
+  D-->>G: 订单分页 · 每页 1000
+  G-->>S: 透传响应
+  S->>A: raw upsert · unique trade_no + order_id
+  A->>A: 主单归并 + 门店/商品映射校验
+  A->>O: POST /oms-core/order/push · FINISHED
+  O-->>A: orderNo 或失败
+  A->>V: /third/refund 或 /third/partial/refund
+        </pre>
+        <p class="arch-title">图 2 · 一次同步周期的调用顺序：先落 raw，再归并，最后推送与退款</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>机制</th><th>做法</th><th>解决什么</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>调度窗口</td><td>每小时 :05 触发，窗口 = <code>[max(raw.gmt_created) − 2h, now]</code>，按 <code>orderDate</code> 拆天</td><td>吸收三方延迟入库与状态回写</td></tr>
+            <tr><td>游标</td><td>按天存 <code>lastOrderDate</code>，单页 1000 继续翻页</td><td>分页边界与同秒多单</td></tr>
+            <tr><td>去重</td><td><code>dahuange_order_raw</code> 上 <code>unique(trade_no, order_id)</code>；只保留较新状态</td><td>重叠窗口重复数据</td></tr>
+            <tr><td>推送幂等</td><td><code>dahuange_push_action</code> 的 <code>action_key</code> 唯一 + push 接口侧幂等</td><td>接口重试与任务重放</td></tr>
+            <tr><td>乱序</td><td>退款先到写 <code>pending_refund</code>，原单推成功后消费；TTL + 日对账重扫</td><td>退款单先于订单被拉到</td></tr>
+            <tr><td>状态单调</td><td>只按时间版本推进，<code>已推 → 已退款</code> 不可回退</td><td>同窗口内状态反复</td></tr>
+            <tr><td>日对账</td><td>每日 03:10 拉 D-1 全量订单/退款/异常，与 raw、OMS 三方比对单量、金额、状态</td><td>准确性兜底，不依赖更高频轮询</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>金额与数量必须做行级校验：<code>soldQuantity × goodsSoldPrice</code> 与 <code>orderTotalAmount</code> 不一致的单子不进 push，
+      直接进异常表——否则财务侧会拿到自相矛盾的订单。</p>
+
+      <div class="callout warn">
+        <p><b>门店校验</b>：绑定在第三方维护，但内部必须有一张 <code>machineCode → storeId + companyId</code> 的镜像表。
+        推单前校验三项：机器已映射、门店存在且启用、门店所属 <code>companyId</code> 与渠道配置一致。任一失败 → 异常表 + 告警，<b>不推单不吞单</b>。
+        订单落库时把 <code>storeId</code> 快照进去，机器换绑不影响历史。</p>
+      </div>
+
+      <div class="diagram">
+        <pre class="mermaid">
+stateDiagram-v2
+  [*] --> RAW: 拉到子单
+  RAW --> AGGREGATED: 子单齐 或 超等待窗口
+  AGGREGATED --> BLOCKED: 门店铺 商品 流水 缺失
+  BLOCKED --> AGGREGATED: 补齐后重试
+  AGGREGATED --> PUSHED: push 成功
+  PUSHED --> REFUNDED: 退款单到达
+  PUSHED --> [*]
+  REFUNDED --> [*]
+        </pre>
+        <p class="arch-title">图 3 · 订单推进状态机：阻塞态与已推态是唯一的分叉点</p>
+      </div>
+
+      <div class="loc">dahuange 订单接口 §8 · oms-core/.../OrderPushServiceImpl.java · oms-adapter-callback-consumer/…/AdapterDeadLetterConsumerBootstrap.java</div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2><span class="num">07</span>退款与异常单 <em>push 无退款接口，逆向走 oms-reverse</em></h2>
+
+      <p>内部 push 文档只定义订单，没有退款推送。退款必须走逆向域的第三方入口（<code>RefundController</code>），
+      异常单则与正常订单合并，不建第二单。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>大黄鹅</th><th>内部接口 / 枚举</th><th>映射规则</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>refundType=1</code> 整单退款</td><td><code>POST /third/refund</code> · <code>ReturnTypeEnum.WHOLE_ORDER_REFUND(1)</code></td><td><code>originPlateOrderNo=tradeNo</code>、<code>plateOrderNo=refundId</code></td></tr>
+            <tr><td><code>refundType=2</code> 部分退款</td><td><code>POST /third/partial/refund</code> · <code>ReturnTypeEnum.PARTIAL_REFUND(2)</code></td><td>按 <code>orderId</code>/<code>goodsId</code> 定位明细行</td></tr>
+            <tr><td>退款状态变化</td><td><code>POST /third/order/status</code> · <code>RefundOrderStatusEnum</code></td><td>退款申请/成功/失败 1:1</td></tr>
+            <tr><td><code>orderStatus=AUTO_REFUND/SYS_REFUND</code></td><td>同上</td><td>订单不存在时先推单再退；存在则直接退</td></tr>
+            <tr><td><code>shipmentStatus=NOT_FALL/IR_NOT_FALL/TIMEOUT</code></td><td>订单打「下货失败」标签，等退款</td><td>付了钱没出货，必须让退款单落地</td></tr>
+            <tr><td><code>execption/order/list</code></td><td>不调接口，仅打标</td><td>按 <code>tradeNo</code> 与正常单合并；<code>tradeNo</code> 是否一致待确认</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout danger">
+        <p><b>只拉 order/list 会在 OMS 留下「已支付且已履约」的假单</b>：大黄鹅一侧可能已自动退款、下货失败或部分退款，
+        而内部订单仍停在已完成。退款与异常单必须与订单同批次上线，不能放到第二阶段。</p>
+      </div>
+
+      <div class="loc">oms-reverse/oms-reverse-bootstrap/.../RefundController.java:36-75 · oms-common/.../RefundTypeEnum.java · ReturnTypeEnum.java · RefundOrderStatusEnum.java</div>
+    </section>
+
+    <section class="card" id="s8">
+      <h2><span class="num">08</span>风险清单 <em>3 个 P0 · 4 个 P1</em></h2>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>级别</th><th>风险</th><th>触发条件</th><th>影响</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><span class="badge danger">P0</span></td><td>push 无幂等</td><td>重试、重叠窗口、人工补推</td><td>同单多条记录，财务与报表双计</td></tr>
+            <tr><td><span class="badge danger">P0</span></td><td><code>transaction_no</code> 无来源</td><td>业财未提供接口</td><td>支付记录必填项为空，push 直接失败</td></tr>
+            <tr><td><span class="badge danger">P0</span></td><td>退款链路缺失</td><td>只上订单同步</td><td>已退款订单在内部仍是已完成，账实不符</td></tr>
+            <tr><td><span class="badge warn">P1</span></td><td>token 并发刷新</td><td>多实例或多线程同时刷新</td><td>互相覆盖 → 大面积 <code>2002</code></td></tr>
+            <tr><td><span class="badge warn">P1</span></td><td>门店映射缺失或不一致</td><td>业务在三方换绑、未同步到内部</td><td>订单无处归属，进异常表积压</td></tr>
+            <tr><td><span class="badge warn">P1</span></td><td>商品映射不全</td><td>新增商品未登记</td><td>明细必填项为空，或商品补全静默跳过</td></tr>
+            <tr><td><span class="badge warn">P1</span></td><td>主单/子单聚合错误</td><td>按 <code>orderId</code> 直接推送</td><td>一单拆成多单，金额与明细错位</td></tr>
+            <tr><td><span class="badge">P2</span></td><td>异常单重复建单</td><td><code>tradeNo</code> 与正常单不同</td><td>重复计单</td></tr>
+            <tr><td><span class="badge">P2</span></td><td>MQ 消费者感知缺失</td><td>业务依赖积分/促销事件</td><td>权益未发放，需补事件</td></tr>
+            <tr><td><span class="badge">P2</span></td><td>开发者账户被禁用</td><td>高频或违规请求</td><td>全渠道停止同步（<code>2006</code>）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="loc">本文 §03 幂等缺口 · §04 字段来源 · §07 退款映射 · 大黄鹅文档 §2.3 限流 · §3 错误码</div>
+    </section>
+
+    <section class="card" id="s9">
+      <h2><span class="num">09</span>上线闸门与验收 <em>3 个阻塞项清零 · 6 个用例全绿 · 3 天对账零差异</em></h2>
+
+      <p>上线闸门（全部满足才可放量）：</p>
+      <ol>
+        <li><code>transaction_no</code> 的业财来源确定并有联调证据。</li>
+        <li>push 幂等已实现（接口侧或 adapter 侧至少一方，建议两侧）。</li>
+        <li>退款与异常单同批次上线，<code>pending_refund</code> 兜底生效。</li>
+      </ol>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>验收用例</th><th>构造方式</th><th>期望</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>重叠窗口重复单</td><td>同一订单连续两轮被拉到</td><td>raw 只有一条，push 只成功一次</td></tr>
+            <tr><td>同秒多单</td><td>同一秒钟 2 笔子单</td><td>按 <code>tradeNo</code> 聚合为一张订单，明细 2 行</td></tr>
+            <tr><td>退款先到</td><td>先触发退款拉取，再触发订单拉取</td><td>退款进 <code>pending_refund</code>，订单推成功后自动补退</td></tr>
+            <tr><td>自动退款单</td><td><code>orderStatus=AUTO_REFUND</code></td><td>先推单再整单退款，最终状态一致</td></tr>
+            <tr><td>部分退款</td><td><code>refundType=2</code> + 指定子单</td><td>只退对应明细行，订单其余行不变</td></tr>
+            <tr><td>映射缺失</td><td>未登记机器或未登记商品</td><td>进异常表 + 告警，不推单、不丢单</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>放量前需连续 <b>3 天日对账零差异</b>：单量、主单金额、退款金额、状态分布四项与大黄鹅一致。</p>
+
+      <div class="loc">本文 §06 对账设计 · §08 风险清单</div>
+    </section>
+
+    <section class="card" id="s10">
+      <h2><span class="num">10</span>待确认项 <em>按阻塞程度排序</em></h2>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>级别</th><th>问题</th><th>归属</th><th>不确认的后果</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><span class="badge danger">阻塞</span></td><td><code>payment_records.transaction_no</code> 由业财哪个接口、什么时点提供</td><td>业财 / 财务</td><td>支付记录必填项无法填</td></tr>
+            <tr><td><span class="badge danger">阻塞</span></td><td><code>payment_type</code> 用 <code>50 云资金</code> 还是 <code>1 微信 / 4 支付宝</code></td><td>财务</td><td>资金口径错，结算对不上</td></tr>
+            <tr><td><span class="badge danger">阻塞</span></td><td>门店映射是否含 <code>companyId</code>（账套）及维护动作</td><td>业务 / 门店</td><td><code>company_id</code> 必填为空</td></tr>
+            <tr><td><span class="badge warn">高</span></td><td>异常单 <code>tradeNo</code> 是否与正常单一致</td><td>大黄鹅</td><td>可能重复计单</td></tr>
+            <tr><td><span class="badge warn">高</span></td><td>售卖机订单是否参与积分/促销/结算（决定是否补 MQ 事件）</td><td>业务</td><td>权益或结算缺口</td></tr>
+            <tr><td><span class="badge warn">高</span></td><td>生产是否已存在 <code>OrderSourceEnum=5</code></td><td>研发</td><td>新增 <code>6</code> 前需确认不冲突</td></tr>
+            <tr><td><span class="badge">中</span></td><td>商品映射表是否补齐 <code>unit/product_type/product_category_id/barcode</code></td><td>研发</td><td>明细必填项为空</td></tr>
+            <tr><td><span class="badge">中</span></td><td>成本价口径（<code>srcCostPrice</code> 厘 vs 内部档案）</td><td>财务</td><td>毛利与结算偏差（本期不参与计算）</td></tr>
+            <tr><td><span class="badge">中</span></td><td>历史回填起始日与范围</td><td>业务</td><td>首日窗口过大或漏数</td></tr>
+            <tr><td><span class="badge">低</span></td><td><code>orgId</code> 是否由门店带出</td><td>研发</td><td>非必填，可空</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout ok">
+        <p><b>建议的实施顺序</b>：先补齐 3 个阻塞项 → 网关 driver + raw 落地 + 主单归并 + push（含幂等）→ 退款/异常/pending →
+        日对账与告警 → 商品映射增量同步（<code>goods/list</code> 发现未映射 SKU）。每一阶段都以对账口径验收，不做「先上再补」。</p>
+      </div>
+
+      <div class="loc">本文 §03–§09 · 大黄鹅开放平台文档 · /oms-core/order/push 接口字段文档</div>
+    </section>
+  </main>
+
+  <!-- DOC_FOOTER_START -->
+  <footer class="doc-footer">
+    XLB 零售平台文档中心 · 本文档由源码静态分析生成，仅供架构参考。
+  </footer>
+  <!-- DOC_FOOTER_END -->
+
+  <script src="assets/mermaid.min.js"></script>
+  <script src="assets/diagram-init.js"></script>
+</body>
+</html>

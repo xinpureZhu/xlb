@@ -13,6 +13,8 @@
  *   3. 运行 node docs/build.mjs
  *
  * 导航由所有文档的 DOC_META.navLabel 自动汇总，按文件名序号排序；
+ * 页头只保留「上一篇 / 下一篇 + 全部文档」折叠面板，面板内按 DOC_META.group 分组
+ * （group 省略时归入「其他」）。
  * 不需要维护单独的导航清单，也不需要改任何旧文档。
  *
  * 用法：
@@ -32,6 +34,8 @@ const FOOTER_START = '<!-- DOC_FOOTER_START -->';
 const FOOTER_END = '<!-- DOC_FOOTER_END -->';
 const DEFAULT_EYEBROW = 'XLB 零售平台 · 文档中心';
 const DEFAULT_FOOTER = 'XLB 零售平台文档中心 · 本文档由源码静态分析生成，仅供架构参考。';
+const GROUP_ORDER = ['概览与架构', '系统深度分析', '事故复盘', '实践与工具', '规划与接入', '其他'];
+const FALLBACK_GROUP = '其他';
 
 const args = new Set(process.argv.slice(2));
 const checkOnly = args.has('--check');
@@ -84,7 +88,7 @@ const documents = fs
 
 const navItems = documents
   .filter(({ meta }) => meta.nav !== false)
-  .map(({ file, meta }) => ({ file, label: navLabelOf(file, meta) }));
+  .map(({ file, meta }) => ({ file, label: navLabelOf(file, meta), group: meta.group || FALLBACK_GROUP }));
 
 let changed = 0;
 
@@ -93,10 +97,36 @@ for (const { file, source, meta } of documents) {
     fail(`${file} 缺少 ${HEADER_START} / ${FOOTER_START} 标记；请参考 docs/_template.html`);
   }
 
-  const nav = navItems
-    .map((item) => {
-      const active = item.file === file ? ' class="active"' : '';
-      return `    <a href="${item.file}"${active}>${item.label}</a>`;
+  const sequence = navItems.filter((item) => item.file !== 'index.html');
+  const position = sequence.findIndex((item) => item.file === file);
+  const prev = position > 0 ? sequence[position - 1] : null;
+  const nextItem = file === 'index.html'
+    ? sequence[0] || null
+    : position >= 0 && position < sequence.length - 1 ? sequence[position + 1] : null;
+  const step = (item, direction) => {
+    if (!item) return '';
+    const text = direction === 'prev' ? `← ${item.label}` : `${item.label} →`;
+    const title = direction === 'prev' ? `上一篇：${item.label}` : `下一篇：${item.label}`;
+    return `    <a class="nav-step" href="${item.file}" title="${title}">${text}</a>`;
+  };
+  const stepBlock = [step(prev, 'prev'), step(nextItem, 'next')].filter(Boolean).join('\n');
+
+  const grouped = new Map(GROUP_ORDER.map((name) => [name, []]));
+  for (const item of navItems) {
+    if (item.file === 'index.html') continue;
+    if (!grouped.has(item.group)) grouped.set(item.group, []);
+    grouped.get(item.group).push(item);
+  }
+  const navGroups = [...grouped.entries()]
+    .filter(([, items]) => items.length > 0)
+    .map(([name, items]) => {
+      const links = items
+        .map((item) => {
+          const active = item.file === file ? ' class="active"' : '';
+          return `          <a href="${item.file}"${active}>${item.label}</a>`;
+        })
+        .join('\n');
+      return `        <div class="nav-group">\n          <p class="nav-group-title">${name}</p>\n${links}\n        </div>`;
     })
     .join('\n');
 
@@ -106,7 +136,10 @@ for (const { file, source, meta } of documents) {
     .replaceAll('{{TITLE}}', meta.title || '')
     .replaceAll('{{SUBTITLE_BLOCK}}', subtitle)
     .replaceAll('{{META}}', meta.meta || '')
-    .replaceAll('{{NAV}}', nav);
+    .replaceAll('{{HOME_CLASS}}', file === 'index.html' ? ' active' : '')
+    .replaceAll('{{STEP_BLOCK}}', stepBlock)
+    .replaceAll('{{NAV_COUNT}}', String(navItems.filter((item) => item.file !== 'index.html').length))
+    .replaceAll('{{NAV_GROUPS}}', navGroups);
 
   const footer = footerTemplate.replaceAll('{{FOOTER}}', meta.footer || DEFAULT_FOOTER);
   const indentBlock = (text) => text.split('\n').map((line) => (line ? `  ${line}` : line)).join('\n');
