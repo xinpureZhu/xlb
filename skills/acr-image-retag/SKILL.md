@@ -71,9 +71,11 @@ printf 'ACR_USER=%s\nACR_PW=%s\n' "$USER" "$PASS" > /tmp/.acr_env && chmod 600 /
 ./scripts/acr_exact_copy.py --plan plan.json --verify-only   # 只读复核
 ```
 
-预期输出：预检每条 `[PRE ] <src>:<tag> -> <dst>:<tag> sha256=… type=manifest blobs=N xxMiB dst_exists=…`；执行每条 `[OK ] … sha256=… type=manifest blobs={'uploaded': N}`，结尾 `共处理 N 个 tag，跳过 M，失败 0，本机中转上传 X.XX GiB`。退出码：`0` 全成功、`1` 有失败、`2` 参数或凭据问题。
+预期输出：预检每条 `[PRE ] <src>:<tag> -> <dst>:<tag> sha256=… type=manifest blobs=N xxMiB dst_exists=…`；执行每条 `[OK ] … sha256=… type=manifest blobs={'uploaded': N}`，结尾 `共处理 N 个 tag，跳过 M，失败 0，本机中转上传 X.XX GiB`。退出码：`0` 全成功、`1` 有失败、`2` 参数或凭据问题。管道调用（`... | tail`）会把状态码替换成管道末端的，需 `set -o pipefail` 或 `${PIPESTATUS[0]}`。
 
 **已知限制**：源必须是单 manifest（源是 manifest list/index 时该条 `[SKIP]`，不影响其它条目）；源与目标必须同一个 registry 实例。
+
+**token 有效期**：ACR token 约 15 分钟过期。脚本在收到 401 时会丢弃缓存 token、重新鉴权并重试该请求一次，因此长任务（>15 分钟）不再中途失败；重跑是幂等的（已存在的层按 `present` 跳过），中断后直接重跑即可续传。
 
 ## 常见错误（红牌）
 
@@ -85,6 +87,7 @@ printf 'ACR_USER=%s\nACR_PW=%s\n' "$USER" "$PASS" > /tmp/.acr_env && chmod 600 /
 | 校验显示失败但字节其实一致 | 拿 PUT 回显（带 `sha256:` 前缀）比裸 hex | 改用回读 manifest 原字节算 sha256 |
 | 上传量远超预期 | 按「服务数 × 镜像大小」估算、忽略层复用 | 以实测/脚本输出的 `blobs=…` 为准 |
 | push 403 / `insufficient_scope` | 凭据只有 pull，或用的是共享版 registry 的 secret | 换有 push 权限的凭据，先做 token scope 探针 |
+| 上传一段时间后 401 | ACR token 约 15 分钟过期 | 脚本已自动换 token 重试一次；仍失败则直接重跑（幂等，已传层跳过） |
 
 ## 安全边界
 

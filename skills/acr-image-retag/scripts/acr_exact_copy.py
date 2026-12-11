@@ -66,23 +66,31 @@ class Registry:
             self._tokens[key] = json.load(urllib.request.urlopen(req, timeout=30))['token']
         return self._tokens[key]
 
-    def request(self, method: str, url: str, token: str, data=None, headers=None, timeout=300):
-        merged = {'Authorization': 'Bearer ' + token}
-        if headers:
-            merged.update(headers)
-        return urllib.request.urlopen(
-            urllib.request.Request(url, data=data, headers=merged, method=method), timeout=timeout)
+    def request(self, method: str, url: str, auth: tuple[str, str], data=None, headers=None, timeout=300):
+        repo, actions = auth
+        for attempt in range(2):
+            merged = {'Authorization': 'Bearer ' + self.token(repo, actions)}
+            if headers:
+                merged.update(headers)
+            try:
+                return urllib.request.urlopen(
+                    urllib.request.Request(url, data=data, headers=merged, method=method), timeout=timeout)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 401 and attempt == 0:
+                    self._tokens.pop((repo, actions), None)
+                    continue
+                raise
 
     def get_manifest(self, repo: str, ref: str):
         resp = self.request('GET', f'https://{self.registry}/v2/{repo}/manifests/{ref}',
-                            self.token(repo, 'pull'), headers={'Accept': ACCEPT})
+                            (repo, 'pull'), headers={'Accept': ACCEPT})
         return resp.read(), resp.headers['Content-Type']
 
     def tags(self, repo: str):
         """返回 tag 列表；仓库不存在时返回 None。"""
         try:
             resp = self.request('GET', f'https://{self.registry}/v2/{repo}/tags/list',
-                                self.token(repo, 'pull'))
+                                (repo, 'pull'))
             return json.load(resp).get('tags') or []
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
@@ -92,7 +100,7 @@ class Registry:
     def has_blob(self, repo: str, digest: str) -> bool:
         try:
             self.request('HEAD', f'https://{self.registry}/v2/{repo}/blobs/{digest}',
-                         self.token(repo, 'push,pull'), timeout=30)
+                         (repo, 'push,pull'), timeout=30)
             return True
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
@@ -101,7 +109,7 @@ class Registry:
 
     def put_manifest(self, repo: str, ref: str, body: bytes, media_type: str) -> int:
         resp = self.request('PUT', f'https://{self.registry}/v2/{repo}/manifests/{ref}',
-                            self.token(repo, 'push,pull'), data=body,
+                            (repo, 'push,pull'), data=body,
                             headers={'Content-Type': media_type})
         return resp.status
 
@@ -112,7 +120,7 @@ class Registry:
         try:
             resp = self.request(
                 'POST', f'https://{self.registry}/v2/{dst}/blobs/uploads/?mount={digest}&from={src}',
-                self.token(dst, 'push,pull'), data=b'', timeout=60)
+                (dst, 'push,pull'), data=b'', timeout=60)
             if resp.status == 201:
                 return 'mounted', 0
         except urllib.error.HTTPError as exc:
@@ -122,7 +130,7 @@ class Registry:
         tmp = tempfile.NamedTemporaryFile(delete=False).name
         try:
             with self.request('GET', f'https://{self.registry}/v2/{src}/blobs/{digest}',
-                              self.token(src, 'pull'), timeout=3600) as resp:
+                              (src, 'pull'), timeout=3600) as resp:
                 size, written = int(resp.headers['Content-Length']), 0
                 with open(tmp, 'wb') as handle:
                     while True:
@@ -134,14 +142,14 @@ class Registry:
             if written != size:
                 raise IOError(f'blob 长度不符 {written} != {size} ({digest})')
             upload = self.request('POST', f'https://{self.registry}/v2/{dst}/blobs/uploads/',
-                                  self.token(dst, 'push,pull'), data=b'', timeout=60)
+                                  (dst, 'push,pull'), data=b'', timeout=60)
             location = upload.headers['Location']
             if location.startswith('/'):
                 location = f'https://{self.registry}{location}'
             separator = '&' if '?' in location else '?'
             with open(tmp, 'rb') as handle:
                 self.request('PUT', f'{location}{separator}digest={digest}',
-                             self.token(dst, 'push,pull'), data=handle.read(),
+                             (dst, 'push,pull'), data=handle.read(),
                              headers={'Content-Type': 'application/octet-stream',
                                       'Content-Length': str(size)}, timeout=3600)
         finally:
